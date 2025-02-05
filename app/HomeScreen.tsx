@@ -1,10 +1,10 @@
-import { View, Text, Image, SafeAreaView, TextInput, TouchableOpacity, ScrollView, Dimensions, Alert } from 'react-native';
+import { View, Text, Image, SafeAreaView, TextInput, TouchableOpacity, ScrollView, Dimensions, Alert, Platform, Linking } from 'react-native';
 import React, { useCallback, useEffect, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { Colors } from '@/constants/Colors';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { debounce } from 'lodash';
-import { fetchLocation, fetchWeatherForecast } from '@/api/weather';
+import { fetchLocation, fetchWeatherForecast } from '../api/weather';
 import { weatherImages } from '@/constants/weatherImages';
 import * as Progress from 'react-native-progress';
 import * as Location from 'expo-location';  // 📍 Import Location
@@ -40,36 +40,65 @@ export default function HomeScreen() {
     const fetchMyWeatherData = async () => {
         setLoading(true);
         setPermissionDenied(false);
+
         try {
-            // 📍 Request permission to access location
-            let { status } = await Location.requestForegroundPermissionsAsync();
+            // ✅ Check current permission status
+            const { status, canAskAgain } = await Location.getForegroundPermissionsAsync();
+
             if (status !== 'granted') {
-                console.log('Permission to access location was denied');
-                setLoading(false);
-                return;
-            } else {
-                // 📍 Get current location
-                let location = await Location.getCurrentPositionAsync({});
-                const { latitude, longitude } = location.coords;
-
-                fetchWeatherForecast({
-                    lat: latitude,
-                    lon: longitude,
-                }).then((data: any) => {
-                    setWeather(data);
+                if (canAskAgain) {
+                    // 🚀 Request permission again if allowed
+                    const { status: newStatus } = await Location.requestForegroundPermissionsAsync();
+                    if (newStatus !== 'granted') {
+                        Alert.alert('Error', 'Permission to access location was denied.');
+                        setLoading(false);
+                        setPermissionDenied(true);
+                        return;
+                    }
+                } else {
+                    // ❗ Permission denied permanently, guide user to settings
+                    Alert.alert(
+                        'Permission Required',
+                        'Location permission is permanently denied. Please enable it from settings.',
+                        [
+                            { text: 'Cancel', style: 'cancel' },
+                            {
+                                text: 'Open Settings',
+                                onPress: () => {
+                                    if (Platform.OS === 'ios') {
+                                        Linking.openURL('app-settings:'); // iOS settings
+                                    } else {
+                                        Linking.openSettings(); // Android settings
+                                    }
+                                },
+                            },
+                        ]
+                    );
                     setLoading(false);
-                });
+                    setPermissionDenied(true);
+                    return;
+                }
             }
-        } catch (error) {
-            Alert.alert(
-                'Error',
-                'Please enable location services'
-            );
-            setLoading(false);
-            setPermissionDenied(true);
-        }
 
+            // ✅ Get current location
+            const location = await Location.getCurrentPositionAsync({});
+            const { latitude, longitude } = location.coords;
+
+            // 🌤️ Fetch weather data
+            const data = await fetchWeatherForecast({
+                lat: latitude,
+                lon: longitude,
+            });
+
+            setWeather(data);
+        } catch (error) {
+            Alert.alert('Error', 'Please enable location services or check your connection.');
+            setPermissionDenied(true);
+        } finally {
+            setLoading(false); // Ensure loading is stopped in all cases
+        }
     };
+
 
     useEffect(() => {
         fetchMyWeatherData();
